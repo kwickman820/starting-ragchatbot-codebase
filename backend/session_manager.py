@@ -24,9 +24,11 @@ class SessionManager:
     
     def add_message(self, session_id: str, role: str, content: str):
         """Add a message to the conversation history"""
+        # Unknown ids are ignored so a query that finishes after its session
+        # was deleted (e.g. via "New Chat") doesn't resurrect it
         if session_id not in self.sessions:
-            self.sessions[session_id] = []
-        
+            return
+
         message = Message(role=role, content=content)
         self.sessions[session_id].append(message)
         
@@ -59,3 +61,7 @@ class SessionManager:
         """Clear all messages from a session"""
         if session_id in self.sessions:
             self.sessions[session_id] = []
+
+    def delete_session(self, session_id: str):
+        """Remove a session and its history entirely (no-op if unknown)"""
+        self.sessions.pop(session_id, None)
