@@ -8,9 +8,12 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import os
+import logging
 
 from config import config
 from rag_system import RAGSystem
+
+logger = logging.getLogger("rag_app")
 
 # Initialize FastAPI app
 app = FastAPI(title="Course Materials RAG System", root_path="")
@@ -40,10 +43,15 @@ class QueryRequest(BaseModel):
     query: str
     session_id: Optional[str] = None
 
+class Source(BaseModel):
+    """A cited source; url links to the lesson (or course) page when known"""
+    label: str
+    url: Optional[str] = None
+
 class QueryResponse(BaseModel):
     """Response model for course queries"""
     answer: str
-    sources: List[str]
+    sources: List[Source]
     session_id: str
 
 class CourseStats(BaseModel):
@@ -71,7 +79,14 @@ async def query_documents(request: QueryRequest):
             session_id=session_id
         )
     except Exception as e:
+        logger.exception("Query failed")
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/session/{session_id}")
+async def delete_session(session_id: str):
+    """Discard a conversation session (idempotent)"""
+    rag_system.session_manager.delete_session(session_id)
+    return {"status": "ok"}
 
 @app.get("/api/courses", response_model=CourseStats)
 async def get_course_stats():
