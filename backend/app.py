@@ -8,9 +8,12 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import os
+import logging
 
 from config import config
 from rag_system import RAGSystem
+
+logger = logging.getLogger("rag_app")
 
 # Initialize FastAPI app
 app = FastAPI(title="Course Materials RAG System", root_path="")
@@ -76,6 +79,7 @@ async def query_documents(request: QueryRequest):
             session_id=session_id
         )
     except Exception as e:
+        logger.exception("Query failed")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.delete("/api/session/{session_id}")

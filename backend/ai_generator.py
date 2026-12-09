@@ -84,7 +84,7 @@ Provide only the direct answer to what was asked.
             return self._handle_tool_execution(response, api_params, tool_manager)
         
         # Return direct response
-        return response.content[0].text
+        return self._extract_text(response)
     
     def _handle_tool_execution(self, initial_response, base_params: Dict[str, Any], tool_manager):
         """
@@ -108,28 +108,45 @@ Provide only the direct answer to what was asked.
         tool_results = []
         for content_block in initial_response.content:
             if content_block.type == "tool_use":
-                tool_result = tool_manager.execute_tool(
-                    content_block.name, 
-                    **content_block.input
-                )
-                
-                tool_results.append({
+                result_block = {
                     "type": "tool_result",
                     "tool_use_id": content_block.id,
-                    "content": tool_result
-                })
+                }
+                try:
+                    result_block["content"] = tool_manager.execute_tool(
+                        content_block.name,
+                        **content_block.input
+                    )
+                except Exception as e:
+                    # Report the failure to Claude instead of failing the request
+                    result_block["content"] = f"Tool error: {e}"
+                    result_block["is_error"] = True
+                tool_results.append(result_block)
         
         # Add tool results as single message
         if tool_results:
             messages.append({"role": "user", "content": tool_results})
         
-        # Prepare final API call without tools
+        # Prepare final API call. The API requires `tools` whenever the history
+        # contains tool_use/tool_result blocks; tool_choice "none" keeps this
+        # to a single search round.
         final_params = {
             **self.base_params,
             "messages": messages,
-            "system": base_params["system"]
+            "system": base_params["system"],
         }
-        
+        if "tools" in base_params:
+            final_params["tools"] = base_params["tools"]
+            final_params["tool_choice"] = {"type": "none"}
+
         # Get final response
         final_response = self.client.messages.create(**final_params)
-        return final_response.content[0].text
+        return self._extract_text(final_response)
+
+    @staticmethod
+    def _extract_text(response) -> str:
+        """Return the first text block of a response ('' if there is none)"""
+        for block in response.content:
+            if getattr(block, "type", None) == "text":
+                return block.text
+        return ""
